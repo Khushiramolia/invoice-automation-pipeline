@@ -1,0 +1,35 @@
+x-app: &app
+  build: .
+  env_file:
+    - {path: .env, required: false}
+  environment:
+
+    DATABASE_URL: postgresql+psycopg2://app:app@db/app
+    REDIS_URL: redis://redis:6379/0
+    API_URL: http://api:8000
+  volumes: [".:/srv"]
+  depends_on:
+    db: {condition: service_healthy}
+    redis: {condition: service_started}
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app"], interval: 3s, retries: 20}
+  redis: {image: "redis:7"}
+  api:
+    <<: *app
+    command: uvicorn app.api:app --host 0.0.0.0
+    ports: ["127.0.0.1:8000:8000"]
+  worker:
+    <<: *app
+    command: celery -A app.worker worker -B --concurrency=1 --loglevel=info
+  ui:
+    <<: *app
+    command: streamlit run dashboard.py --server.address=0.0.0.0
+    ports: ["127.0.0.1:8501:8501"]
+  seed:
+    <<: *app
+    command: python seed.py
+volumes: {pg: {}}
